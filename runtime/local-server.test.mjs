@@ -12,7 +12,7 @@ test('initializes as stdio MCP and advertises the local tools', async () => {
   assert.deepEqual(listed.result.tools.map((tool) => tool.name), ['vis_set_context', 'vis_get_context', 'vis_upload_image']);
   const setContext = listed.result.tools.find((tool) => tool.name === 'vis_set_context');
   assert.deepEqual(setContext.inputSchema.required, ['context']);
-  assert.deepEqual(Object.keys(setContext.inputSchema.properties), ['context']);
+  assert.deepEqual(Object.keys(setContext.inputSchema.properties), ['context', 'create_if_missing']);
   const unset = await handleMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'vis_get_context', arguments: {} } }, {});
   assert.equal(JSON.parse(unset.result.content[0].text).code, 'CONTEXT_NOT_SET');
 });
@@ -135,9 +135,14 @@ test('reports wrapped remote decomposer errors with their actionable code', asyn
   const path = join(directory, 'screen.png');
   await writeFile(path, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]));
   try {
-    const result = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'vis_upload_image', arguments: { path, mode: 'discover' } } }, {
+    const result = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'vis_upload_image', arguments: { path, mode: 'discover', grid: 12, alignment_tolerance: 0 } } }, {
       async connect() {},
-      async callTool() { throw new Error('Error executing tool decompose_ui: {"code": "invalid_spec", "message": "project spec parameter declarations are invalid"}'); },
+      async callTool(name, { input }) {
+        assert.equal(name, 'decompose_ui');
+        assert.equal(input.grid, 12);
+        assert.equal(input.alignment_tolerance, 0);
+        throw new Error('Error executing tool decompose_ui: {"code": "invalid_spec", "message": "project spec parameter declarations are invalid"}');
+      },
     });
     assert.equal(JSON.parse(result.result.content[0].text).code, 'INVALID_SPEC_CONFIG');
   } finally {

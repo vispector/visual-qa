@@ -159,11 +159,16 @@ async function uploadImage(input, client) {
     const hint = input.query?.trim()
       ? `Discover visible UI regions relevant to this semantic query, including nested elements: ${input.query.trim()}`
       : 'Discover all visible UI regions, including nested elements, and describe their visible content and relationships.';
-    const align_by = input.align_by || 'x';
-    const align_gap = input.align_gap === undefined ? 5 : Number(input.align_gap);
-    if (!['x', 'y', 'x_or_y', 'x_and_y'].includes(align_by)) throw Object.assign(new Error('align_by must be x, y, x_or_y, or x_and_y.'), { code: 'INVALID_CONTEXT' });
-    if (!Number.isInteger(align_gap) || align_gap < 0 || align_gap > 1000) throw Object.assign(new Error('align_gap must be an integer from 0 to 1000 pixels.'), { code: 'INVALID_CONTEXT' });
-    accepted = await client.callTool('decompose_ui', { input: { image: encoded, hint, align_by, align_gap, idempotency_key: randomUUID() } });
+    const { grid = 5, alignment_tolerance = 5 } = input;
+    if (!Number.isInteger(grid) || grid < 1 || grid > 1000) {
+      throw Object.assign(new Error('grid must be an integer from 1 to 1000 pixels.'), { code: 'INVALID_CONTEXT' });
+    }
+    if (!Number.isInteger(alignment_tolerance) || alignment_tolerance < 0 || alignment_tolerance > 1000) {
+      throw Object.assign(new Error('alignment_tolerance must be an integer from 0 to 1000 pixels.'), { code: 'INVALID_CONTEXT' });
+    }
+    accepted = await client.callTool('decompose_ui', { input: {
+      image: encoded, hint, grid, alignment_tolerance, idempotency_key: randomUUID(),
+    } });
   } else if (mode === 'inspect') {
     const context = CONTEXT.value;
     if (!context) throw Object.assign(new Error('Set a Vispector project context before inspection.'), { code: 'CONTEXT_NOT_SET' });
@@ -198,8 +203,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       path: { type: 'string' }, mode: { type: 'string', enum: ['discover', 'inspect'] },
       query: { type: 'string' }, taxonomy_path: { type: 'string' },
-      align_by: { type: 'string', enum: ['x', 'y', 'x_or_y', 'x_and_y'], description: 'Bounding-box alignment axis; defaults to x.' },
-      align_gap: { type: 'integer', minimum: 0, maximum: 1000, description: 'Alignment tolerance in pixels; defaults to 5.' },
+      grid: { type: 'integer', minimum: 1, maximum: 1000, description: 'Grid size in pixels for discovery. Defaults to 5.' },
+      alignment_tolerance: { type: 'integer', minimum: 0, maximum: 1000, description: 'Default allowed deviation in pixels for discovery. Defaults to 5.' },
     }, required: ['path'] },
   },
 ];
