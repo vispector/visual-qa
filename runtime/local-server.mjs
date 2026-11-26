@@ -159,12 +159,12 @@ async function uploadImage(input, client) {
     const hint = input.query?.trim()
       ? `Discover visible UI regions relevant to this semantic query, including nested elements: ${input.query.trim()}`
       : 'Discover all visible UI regions, including nested elements, and describe their visible content and relationships.';
-    const { grid = 5, alignment_tolerance = 5 } = input;
+    const { grid = 20, alignment_tolerance = 1 } = input;
     if (!Number.isInteger(grid) || grid < 1 || grid > 1000) {
       throw Object.assign(new Error('grid must be an integer from 1 to 1000 pixels.'), { code: 'INVALID_CONTEXT' });
     }
     if (!Number.isInteger(alignment_tolerance) || alignment_tolerance < 0 || alignment_tolerance > 1000) {
-      throw Object.assign(new Error('alignment_tolerance must be an integer from 0 to 1000 pixels.'), { code: 'INVALID_CONTEXT' });
+      throw Object.assign(new Error('alignment_tolerance must be an integer from 0 to 1000 grid cells.'), { code: 'INVALID_CONTEXT' });
     }
     accepted = await client.callTool('decompose_ui', { input: {
       image: encoded, hint, grid, alignment_tolerance, idempotency_key: randomUUID(),
@@ -203,8 +203,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: {
       path: { type: 'string' }, mode: { type: 'string', enum: ['discover', 'inspect'] },
       query: { type: 'string' }, taxonomy_path: { type: 'string' },
-      grid: { type: 'integer', minimum: 1, maximum: 1000, description: 'Grid size in pixels for discovery. Defaults to 5.' },
-      alignment_tolerance: { type: 'integer', minimum: 0, maximum: 1000, description: 'Default allowed deviation in pixels for discovery. Defaults to 5.' },
+      grid: { type: 'integer', minimum: 1, maximum: 1000, description: 'Grid size in pixels for discovery. Defaults to 20.' },
+      alignment_tolerance: { type: 'integer', minimum: 0, maximum: 1000, description: 'Default allowed deviation in grid cells for discovery. Defaults to 1.' },
     }, required: ['path'] },
   },
 ];
