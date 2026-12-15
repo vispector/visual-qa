@@ -2,11 +2,11 @@
 
 ## Requirements and client options
 
-Use an agent client that reads Agent Skills `SKILL.md` folders and supports both local stdio MCP and authenticated remote MCP. Node.js 18+ and Git are required to run the local MCP server through `npx`; its first launch fetches the package from GitHub. Git and network access are also needed for the skill installer. This repository does not issue credentials or provide a separate remote service.
+Use an agent client that reads Agent Skills `SKILL.md` folders and supports both local stdio MCP and authenticated remote MCP. Node.js 18+ is required to run the local MCP server through `npx`; its first launch fetches the package from npm. The `npx skills` installer needs Node.js 22.20+, Git and network access. This repository does not issue credentials or provide a separate remote service.
 
 Set `VISPECTOR_MCP_URL` to the configured endpoint (commonly `https://<service-host>/mcp/`) and `VISPECTOR_API_KEY` to a Vispector API key with MCP permissions. The local stdio server reads the key from its environment and sends it only as the remote HTTP Authorization bearer header. Never put literal keys in skill files, checked-in config, or screenshots. Provide the value through the client's secret/environment mechanism.
 
-The local server exposes `vis_set_context`, `vis_get_context`, and `vis_upload_image` over stdio. It calls the remote Vispector MCP over stateless Streamable HTTP for project resolution, discovery, inspection, and polling. Configure that remote server too when skills need direct specification-management tools. Confirm `server_info` succeeds. Vispector enforces API-key permissions, project authorization, rate limits, billing admission, idempotency, and inspection usage.
+The local server exposes `vis_set_context`, `vis_get_context`, `vis_get_test_notes`, `vis_prepare_replay`, `vis_edit_region`, and `vis_upload_image` over stdio. It calls the remote Vispector MCP over stateless Streamable HTTP for project resolution, discovery, inspection, and polling. Configure that remote server too when skills need direct specification-management tools. Confirm `server_info` succeeds. Vispector enforces API-key permissions, project authorization, rate limits, billing admission, idempotency, and inspection usage.
 
 ### MCP client examples
 
@@ -34,7 +34,7 @@ OpenCode uses `opencode.json` to start the local stdio server and connect to rem
   "mcp": {
     "vispector-local": {
       "type": "local",
-      "command": ["npx", "-y", "--package=github:vispector/visual-qa#main", "vispector-local-mcp"],
+      "command": ["npx", "-y", "--package=@vispector/visual-qa-mcp@0.3.0", "vispector-local-mcp"],
       "environment": {
         "VISPECTOR_MCP_URL": "{env:VISPECTOR_MCP_URL}",
         "VISPECTOR_API_KEY": "{env:VISPECTOR_API_KEY}",
@@ -54,13 +54,13 @@ OpenCode uses `opencode.json` to start the local stdio server and connect to rem
 }
 ```
 
-OpenCode's local `command` starts the stdio server through `npx`; the separately named remote entry gives skills direct access to management tools. Pin a release tag in place of `main` when one is available.
+OpenCode's local `command` starts the stdio server through `npx`; the separately named remote entry gives skills direct access to management tools.
 
-Until the package files are present on the referenced GitHub ref, development checkouts can substitute the local checkout path for the GitHub package spec, for example `--package=/path/to/visual-qa`.
+Development checkouts can substitute the local checkout path for the npm package, for example `--package=/path/to/visual-qa`.
 
-For Codex, configure the local server as a stdio MCP process with command `npx` and arguments `-y --package=github:vispector/visual-qa#main vispector-local-mcp`; configure the remote endpoint as Streamable HTTP in Codex MCP settings. Supply `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in the process environment. Keep the key in the client environment or secret store.
+For Codex, configure the local server as a stdio MCP process with command `npx` and arguments `-y --package=@vispector/visual-qa-mcp@0.3.0 vispector-local-mcp`; configure the remote endpoint as Streamable HTTP in Codex MCP settings. Supply `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in the process environment. Keep the key in the client environment or secret store.
 
-For Osaurus, add the local server in **Settings → MCP servers** as a stdio provider. Set command to `npx`, arguments to `-y`, `--package=github:vispector/visual-qa#main`, and `vispector-local-mcp`; provide `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in its environment. Add the remote Vispector MCP provider separately for direct management tools. Client UI/config acceptance depends on the installed version and has not yet been exercised for this migration.
+For Osaurus, add the local server in **Settings → MCP servers** as a stdio provider. Set command to `npx`, arguments to `-y`, `--package=@vispector/visual-qa-mcp@0.3.0`, and `vispector-local-mcp`; provide `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in its environment. Add the remote Vispector MCP provider separately for direct management tools. Client UI/config acceptance depends on the installed version and has not yet been exercised for this migration.
 
 `VISPECTOR_MAX_IMAGE_BYTES` defaults to 10 MiB, matching the backend's current default `MAX_IMAGE_UPLOAD_BYTES`; set it no higher than the configured backend limit. The local server accepts PNG, JPEG, and WebP signatures, while Vispector performs authoritative format, decoding, pixel-count, and processing-size validation. Relative image paths resolve against `VISPECTOR_WORKING_DIR`, then the MCP process working directory.
 
@@ -68,9 +68,30 @@ Local tool errors return `isError: true` with JSON text `{ "code": "...", "messa
 
 ## Install, update, remove
 
-Review `install.sh` before running it. The one-line install uses the public `main` branch. Set `VISPECTOR_SKILLS_REF` to a release tag for a pinned install. Re-running updates the owned skill/runtime files. The installer defaults to `${CODEX_HOME:-$HOME/.codex}/skills`; set `VISPECTOR_SKILLS_DIR` to the target skill root for another client. To remove the installation, delete `vis-context`, `vis-image`, `vis-spec`, `vis-test`, `vis-impl`, and `vispector-visual-qa-runtime` from the selected root.
+```sh
+npx skills add vispector/visual-qa --skill '*'
+npx -y --package=@vispector/visual-qa-mcp@0.3.0 vispector-ui-check --install-browser
+```
 
-For local checkout installation, set `VISPECTOR_SKILLS_SOURCE` to the repository path. Published installs use the selected public branch or tag.
+The first command copies the six skills; add `-g` for a user-wide install and
+`-a <agent>` to choose agents. The second downloads the Chromium build that
+matches the package's Playwright version. On Linux, Chromium may also need
+system libraries; install them with Playwright's system dependency setup for
+your distribution.
+
+Update with `npx skills update`. Remove with
+`npx skills remove vis-context vis-image vis-impl vis-setup vis-spec vis-test`.
+
+`vis-test` and `vis-setup` run a command that the local MCP server returns.
+It comes from the same package as the server, so update the pinned version in
+the MCP configuration when you update the skills, then restart the agent
+client.
+
+Local data (compiled environment and replay cache) goes to
+`$VISPECTOR_DATA_DIR`, or by default `.vispector-visualqa/` in the project
+root. Chromium uses Playwright's browser cache. If you set
+`PLAYWRIGHT_BROWSERS_PATH`, use the same value when installing Chromium and
+when running the coding agent.
 
 ### Client documentation
 

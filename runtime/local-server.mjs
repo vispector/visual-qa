@@ -2,8 +2,11 @@
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { editRegion } from './edit-region.mjs';
 import { readImage, VispectorMCP, sleep } from './mcp.mjs';
 
 const PROTOCOL_VERSION = '2025-03-26';
@@ -47,6 +50,17 @@ function parseToolError(error) {
   return { code: 'UPLOAD_FAILED', message: 'Vispector could not complete the operation.' };
 }
 
+async function findProject(slug, client) {
+  let project;
+  let cursor;
+  do {
+    const page = await client.callTool('list_projects', { page: { limit: 100, ...(cursor ? { cursor } : {}) } });
+    project = (page.items || []).find((item) => item.slug === slug);
+    cursor = page.next_cursor || undefined;
+  } while (!project && cursor);
+  return project;
+}
+
 async function resolveContext(input, client) {
   const value = String(input.context || '').trim();
   if (!value || value.includes('\\') || value.includes('%') || value.includes('::')) {
@@ -61,14 +75,7 @@ async function resolveContext(input, client) {
   const taxonomyPath = parts.slice(1).join('/');
   await client.connect();
 
-  let project;
-  let cursor;
-  do {
-    const page = await client.callTool('list_projects', { page: { limit: 100, ...(cursor ? { cursor } : {}) } });
-    project = (page.items || []).find((item) => item.slug === slug);
-    cursor = page.next_cursor || undefined;
-  } while (!project && cursor);
-
+  let project = await findProject(slug, client);
   let projectCreated = false;
   if (!project) {
     if (input.create_if_missing !== true) {
@@ -141,6 +148,118 @@ function sanitizeResult(value, imageBase64, secret = process.env.VISPECTOR_API_K
   return value;
 }
 
+function inspectScope(input, projectId) {
+  const context = projectId ? { project_id: projectId, taxonomy_path: '' } : CONTEXT.value;
+  if (!context) throw Object.assign(new Error('Set a Vispector project context before inspection.'), { code: 'CONTEXT_NOT_SET' });
+  const scope = input.taxonomy_path === undefined ? context.taxonomy_path : String(input.taxonomy_path).replace(/^\/+|\/+$/g, '');
+  if (scope && scope.split('/').some((part) => !SLUG.test(part))) throw Object.assign(new Error('Taxonomy scope must contain lowercase stable slugs.'), { code: 'INVALID_CONTEXT' });
+  if (!scope) throw Object.assign(new Error('Inspection requires a taxonomy folder or specification; the project root has no inspectable scope.'), { code: 'NO_SPECS' });
+  return { projectId: context.project_id, scope };
+}
+
+// With `project` (a slug) the read uses that project without changing the
+// context; without a taxonomy_path it returns only the project-level texts.
+async function getTestNotes(input, client) {
+  let projectId;
+  let scope;
+  if (input.project !== undefined) {
+    const slug = String(input.project).trim();
+    if (!SLUG.test(slug)) throw Object.assign(new Error('Project must be a lowercase project slug.'), { code: 'INVALID_CONTEXT' });
+    await client.connect();
+    const project = await findProject(slug, client);
+    if (!project) throw Object.assign(new Error('Project not found or not accessible.'), { code: 'PROJECT_NOT_FOUND' });
+    projectId = project.project_id || project.id;
+    scope = input.taxonomy_path === undefined ? null : inspectScope(input, projectId).scope;
+  } else {
+    ({ projectId, scope } = inspectScope(input));
+  }
+  await client.connect();
+  const specs = [];
+  let cursor;
+  let workspaceVersion = null;
+  while (scope) {
+    const page = await client.callTool('list_specs', {
+      project_id: projectId,
+      subtree: { taxonomy_path: scope },
+      include_test_notes: true,
+      ...(cursor ? { page: { cursor } } : {}),
+    });
+    if (cursor && page.workspace_version !== workspaceVersion) {
+      throw Object.assign(new Error('Workspace changed while reading test notes. Read the notes again.'), { code: 'WORKSPACE_CHANGED' });
+    }
+    workspaceVersion = page.workspace_version;
+    for (const spec of page.items) {
+      if (typeof spec.test_notes === 'string' && spec.test_notes.trim()) {
+        specs.push({ taxonomy_path: spec.taxonomy_path, test_notes: spec.test_notes });
+      }
+    }
+    cursor = page.next_cursor;
+    if (!cursor) break;
+  }
+  // Project-level replay environment (Markdown), read by vis-setup and vis-test.
+  const project = await client.callTool('get_project', { project_id: projectId });
+  const text = (value) => (typeof value === 'string' && value.trim() ? value : null);
+  // Hashes are computed by Vispector on save; null means no instructions.
+  const hash = (field) => (text(project?.[field]) && /^[\da-f]{64}$/.test(project?.[`${field}_sha256`]) ? project[`${field}_sha256`] : null);
+  return {
+    project_id: projectId, taxonomy_path: scope, workspace_version: workspaceVersion,
+    test_setup: text(project?.test_setup), test_setup_sha256: hash('test_setup'),
+    test_signin: text(project?.test_signin), test_signin_sha256: hash('test_signin'),
+    specs,
+  };
+}
+
+async function changeRegion(input, client) {
+  const { projectId, scope } = inspectScope(input);
+  await client.connect();
+  return editRegion(client, { projectId, taxonomyPath: scope }, input);
+}
+
+const REPLAY = fileURLToPath(new URL('../scripts/vispector-replay.mjs', import.meta.url));
+const shellQuote = (value) => (/^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`);
+
+// Writes everything the replay needs to a job file, so that no note, hash or
+// credential passes through the model, and returns the command that uses it.
+async function prepareReplay(input, client) {
+  const mode = input.mode || 'test';
+  if (!['test', 'signin', 'show'].includes(mode)) throw Object.assign(new Error("mode must be 'test', 'signin' or 'show'."), { code: 'INVALID_CONTEXT' });
+  if (mode === 'test' && input.project !== undefined) {
+    throw Object.assign(new Error('mode test uses the active context. Set it with vis_set_context instead of passing project.'), { code: 'INVALID_CONTEXT' });
+  }
+  if (mode !== 'test' && input.taxonomy_path !== undefined) {
+    throw Object.assign(new Error(`mode ${mode} works on a project; do not pass taxonomy_path.`), { code: 'INVALID_CONTEXT' });
+  }
+  if (!CONTEXT.value && input.project === undefined) throw Object.assign(new Error('Set a Vispector project context first.'), { code: 'CONTEXT_NOT_SET' });
+  const projectSlug = input.project === undefined ? CONTEXT.value.project_slug : String(input.project).trim();
+  const read = await getTestNotes(mode === 'test' ? { taxonomy_path: input.taxonomy_path } : { project: projectSlug }, client);
+
+  if (mode !== 'show' && !read.test_setup_sha256) throw Object.assign(new Error('Vispector has no setup instructions (test_setup) for this project.'), { code: 'NO_TEST_SETUP' });
+  if (mode === 'signin' && !read.test_signin_sha256) throw Object.assign(new Error('Vispector has no sign-in instructions (test_signin) for this project.'), { code: 'NO_TEST_SIGNIN' });
+  let spec = null;
+  if (mode === 'test') {
+    spec = read.specs.find((item) => item.taxonomy_path === read.taxonomy_path) ?? (read.specs.length === 1 ? read.specs[0] : null);
+    if (!spec && !read.specs.length) throw Object.assign(new Error(`No specification at ${read.taxonomy_path} has test notes. Add them with vis-spec.`), { code: 'NO_TEST_NOTES' });
+    if (!spec) throw Object.assign(new Error(`Ask the user which specification to test, then pass it as taxonomy_path: ${read.specs.map((item) => item.taxonomy_path).join(', ')}`), { code: 'CHOOSE_SPEC' });
+  }
+
+  const directory = await mkdtemp(join(tmpdir(), 'vispector-job-'));
+  const path = join(directory, 'job.json');
+  await writeFile(path, JSON.stringify({
+    id: randomUUID(), mode, serverUrl: String(client.url).replace(/\/mcp\/?$/, ''), projectId: read.project_id,
+    testSetup: read.test_setup, testSetupSha256: read.test_setup_sha256,
+    testSignin: read.test_signin, testSigninSha256: read.test_signin_sha256,
+    ...(spec ? {
+      contextPath: `${projectSlug}/${spec.taxonomy_path}`, taxonomyPath: spec.taxonomy_path,
+      workspaceVersion: read.workspace_version, testNotes: spec.test_notes,
+    } : {}),
+  }), { mode: 0o600 });
+  return {
+    command: `node ${shellQuote(REPLAY)} ${shellQuote(path)}`,
+    next: 'Run this command in the app folder and follow the NEXT line it prints.',
+    project: projectSlug, ...(spec ? { taxonomy_path: spec.taxonomy_path, workspace_version: read.workspace_version } : {}),
+  };
+}
+
 async function uploadImage(input, client) {
   const mode = input.mode || 'discover';
   let image;
@@ -170,13 +289,9 @@ async function uploadImage(input, client) {
       image: encoded, hint, grid, alignment_tolerance, idempotency_key: randomUUID(),
     } });
   } else if (mode === 'inspect') {
-    const context = CONTEXT.value;
-    if (!context) throw Object.assign(new Error('Set a Vispector project context before inspection.'), { code: 'CONTEXT_NOT_SET' });
-    const scope = input.taxonomy_path === undefined ? context.taxonomy_path : String(input.taxonomy_path).replace(/^\/+|\/+$/g, '');
-    if (scope && scope.split('/').some((part) => !SLUG.test(part))) throw Object.assign(new Error('Taxonomy scope must contain lowercase stable slugs.'), { code: 'INVALID_CONTEXT' });
-    if (!scope) throw Object.assign(new Error('Inspection requires a taxonomy folder or specification; the project root has no inspectable scope.'), { code: 'NO_SPECS' });
+    const { projectId, scope } = inspectScope(input);
     accepted = await client.callTool('run_inspect', { input: {
-      project_id: context.project_id,
+      project_id: projectId,
       taxonomy_path: scope,
       image: encoded,
       idempotency_key: randomUUID(),
@@ -198,6 +313,39 @@ const TOOLS = [
   },
   { name: 'vis_get_context', description: 'Return the current process-local Vispector project context. Use the vis-context skill for workflow guidance.', inputSchema: { type: 'object', properties: {} } },
   {
+    name: 'vis_get_test_notes',
+    description: 'Read the UI replay inputs for the active scope, or for `project` (a slug; does not change the context; without taxonomy_path only project-level values): the project test_setup and test_signin (Markdown environment and sign-in steps) with their Vispector-computed test_setup_sha256 and test_signin_sha256 (null when there are no instructions) and each specification\'s test_notes. A taxonomy path override applies to this read only.',
+    inputSchema: { type: 'object', properties: { project: { type: 'string' }, taxonomy_path: { type: 'string' } } },
+  },
+  {
+    name: 'vis_prepare_replay',
+    description: 'Prepare a UI replay and return one shell command to run in the app folder. mode test (default) uses the active context; signin and show work on a project. Use the vis-test or vis-setup skill for workflow guidance.',
+    inputSchema: { type: 'object', properties: {
+      mode: { type: 'string', enum: ['test', 'signin', 'show'] },
+      project: { type: 'string', description: 'Project slug. Only for signin and show.' },
+      taxonomy_path: { type: 'string', description: 'Specification to test instead of the active one. Only for test.' },
+    } },
+  },
+  {
+    name: 'vis_edit_region',
+    description: 'Add, update or remove ONE region of a saved specification. All other regions and all fields you do not pass stay unchanged. Saves immediately. Use this instead of update_spec for regions, because update_spec deletes every region missing from its list.',
+    inputSchema: { type: 'object', properties: {
+      action: { type: 'string', enum: ['add', 'update', 'remove'] },
+      region_id: { type: 'string' },
+      taxonomy_path: { type: 'string', description: 'Path of the specification, without the project. Default: the active context.' },
+      description: { type: 'string' },
+      required: { type: 'boolean', description: 'Default true for a new region.' },
+      bbox: { type: ['array', 'null'], items: { type: 'integer' }, description: '[x1, y1, x2, y2], each 0 to 1000.' },
+      texts: { type: 'array', items: { type: 'string' }, description: 'Replaces the listed texts.' },
+      appearance: { type: 'array', items: { type: 'string' }, description: 'Replaces the appearance notes.' },
+      colors: { type: 'object', description: 'Role to #RRGGBB. Other roles stay.' },
+      implementation_notes: { type: 'string' },
+      parent_region: { type: ['string', 'null'] },
+      add_checks: { type: 'array', items: { type: 'object' }, description: 'Checks to append: {"type":"text_contains","expected":"Save"}, {"type":"color","role":"background","expected":"#FFFFFF"} or {"type":"position","reference_region":"header","edges":"L"}.' },
+      remove_checks: { type: 'array', items: { type: 'integer' }, description: 'Numbers of the checks to remove, starting at 1.' },
+    }, required: ['action', 'region_id'] },
+  },
+  {
     name: 'vis_upload_image',
     description: 'Read an image path locally and submit its bytes to authenticated remote Vispector MCP without putting image bytes or base64 in model context. Use mode discover for region discovery or inspect for saved-spec inspection. Use the vis-image or vis-test skill for workflow guidance.',
     inputSchema: { type: 'object', properties: {
@@ -216,9 +364,13 @@ async function callLocalTool(name, args, client) {
     if (name === 'vis_get_context') {
       if (!CONTEXT.value) return toolError('CONTEXT_NOT_SET', 'No project context has been selected in this server process.');
       value = CONTEXT.value;
-    } else if (name === 'vis_set_context' || name === 'vis_upload_image') {
+    } else if (name === 'vis_set_context' || name === 'vis_get_test_notes' || name === 'vis_prepare_replay' || name === 'vis_edit_region' || name === 'vis_upload_image') {
       client ||= new VispectorMCP();
-      value = name === 'vis_set_context' ? await resolveContext(args, client) : await uploadImage(args, client);
+      if (name === 'vis_set_context') value = await resolveContext(args, client);
+      else if (name === 'vis_get_test_notes') value = await getTestNotes(args, client);
+      else if (name === 'vis_prepare_replay') value = await prepareReplay(args, client);
+      else if (name === 'vis_edit_region') value = await changeRegion(args, client);
+      else value = await uploadImage(args, client);
     }
     else return toolError('INVALID_CONTEXT', `Unknown tool '${name}'.`);
     return { content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value };
@@ -235,7 +387,7 @@ export async function handleMessage(message, client = null) {
   if (method === 'initialize') return { jsonrpc: '2.0', id, result: {
     protocolVersion: params.protocolVersion || PROTOCOL_VERSION,
     capabilities: { tools: {} },
-    serverInfo: { name: 'vispector-local', version: '0.2.0' },
+    serverInfo: { name: 'vispector-local', version: '0.3.0' },
   } };
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOLS } };

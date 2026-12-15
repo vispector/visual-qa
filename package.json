@@ -1,17 +1,35 @@
 {
   "name": "@vispector/visual-qa-mcp",
-  "version": "0.2.0",
-  "private": true,
-  "description": "Local stdio MCP server for Vispector Visual QA skills",
+  "version": "0.3.0",
+  "description": "Local stdio MCP server and UI replay commands for the Vispector Visual QA skills",
+  "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vispector/visual-qa.git"
+  },
   "engines": {
     "node": ">=18"
   },
   "bin": {
-    "vispector-local-mcp": "./runtime/local-server.mjs"
+    "vispector-local-mcp": "runtime/local-server.mjs",
+    "vispector-replay": "scripts/vispector-replay.mjs",
+    "vispector-ui-env": "scripts/vispector-ui-env.mjs",
+    "vispector-ui-cache": "scripts/vispector-ui-cache.mjs",
+    "vispector-ui-check": "scripts/vispector-ui-check.mjs"
   },
   "files": [
-    "runtime/local-server.mjs",
-    "runtime/mcp.mjs"
-  ]
+    "runtime/*.mjs",
+    "scripts/*.mjs",
+    "!**/*test.mjs"
+  ],
+  "scripts": {
+    "test": "node --test runtime/*test.mjs scripts/*.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "playwright": "1.61.1"
+  }
 }

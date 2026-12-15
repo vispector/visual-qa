@@ -1,34 +1,21 @@
 #!/usr/bin/env bash
+# Shortcut for: npx skills add vispector/visual-qa --skill '*', then Chromium.
+#   bash install.sh [--source /path/to/visual-qa] [npx skills add options]
 set -euo pipefail
 
-repo="https://github.com/vispector/visual-qa.git"
-ref="${VISPECTOR_SKILLS_REF:-main}"
-root="${VISPECTOR_SKILLS_DIR:-${CODEX_HOME:-$HOME/.codex}/skills}"
-tmp="$(mktemp -d)"
-cleanup() { rm -rf "$tmp"; }
-trap cleanup EXIT
-
-command -v git >/dev/null || { echo "install: git is required" >&2; exit 1; }
-command -v node >/dev/null || { echo "install: Node.js 18+ is required" >&2; exit 1; }
-node -e 'if(Number(process.versions.node.split(".")[0])<18)process.exit(1)' || { echo "install: Node.js 18+ is required" >&2; exit 1; }
-if [[ -n "${VISPECTOR_SKILLS_SOURCE:-}" ]]; then
-  source="$(cd "$VISPECTOR_SKILLS_SOURCE" && pwd)"
-else
-  git clone --quiet --depth 1 --branch "$ref" "$repo" "$tmp/repo"
-  source="$tmp/repo"
+package="@vispector/visual-qa-mcp@0.3.0"
+source="vispector/visual-qa"
+if [[ "${1:-}" == --source ]]; then
+  [[ -n "${2:-}" ]] || { echo "Usage: bash install.sh [--source /path/to/visual-qa] [npx skills add options]" >&2; exit 2; }
+  source="$(cd -- "$2" && pwd -P)"
+  package="$source"
+  (cd "$source" && npm ci --no-audit --no-fund)
+  shift 2
 fi
-for path in skills/vis-context/SKILL.md skills/vis-image/SKILL.md skills/vis-spec/SKILL.md skills/vis-test/SKILL.md skills/vis-impl/SKILL.md runtime/local-server.mjs runtime/upload-image.mjs runtime/mcp.mjs; do
-  [[ -f "$source/$path" ]] || { echo "install: source is missing $path" >&2; exit 1; }
-done
-mkdir -p "$root"
-for skill in vis-context vis-image vis-spec vis-test vis-impl; do
-  target="$root/$skill"
-  mkdir -p "$target"
-  install -m 0644 "$source/skills/$skill/SKILL.md" "$target/SKILL.md"
-done
-runtime="$root/vispector-visual-qa-runtime"
-mkdir -p "$runtime"
-install -m 0644 "$source/runtime/upload-image.mjs" "$runtime/upload-image.mjs"
-install -m 0644 "$source/runtime/mcp.mjs" "$runtime/mcp.mjs"
-install -m 0644 "$source/runtime/local-server.mjs" "$runtime/local-server.mjs"
-printf 'Installed Vispector Visual QA skills and local MCP server (%s) to %s\n' "$ref" "$root"
+
+npx -y skills@1 add "$source" --skill '*' "$@"
+npx -y --package="$package" vispector-ui-check --install-browser
+
+if [[ "$package" == /* ]]; then
+  printf 'Replay runs from the MCP server package. To use this checkout, start the local MCP server with: npx -y --package=%q vispector-local-mcp\n' "$package"
+fi

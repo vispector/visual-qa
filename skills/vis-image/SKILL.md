@@ -1,20 +1,83 @@
 ---
 name: vis-image
-description: Discover visible UI regions from an image and optionally propose safe changes to matching specifications.
+description: Discover visible UI regions in a screenshot with Vispector and optionally propose new or changed Visual QA specifications. Use when the user runs /vis-image, or gives an image and asks what UI regions it contains or to draft a spec from it.
+license: MIT
+compatibility: Requires the Vispector local (stdio) and remote MCP servers, configured with a Vispector API key.
 ---
 
-Invocation: `/vis-image <image-path> [all|"<query>"] [as <spec-name>] [grid <pixels>] [tolerance <cells>] [save]`.
+Usage: `/vis-image <image-path> [all|"<query>"] [as <spec-name>] [grid <px>] [tolerance <cells>] [save]`
 
-If a read/discovery MCP call fails, report its code and message once in one concise sentence and stop. Do not retry, inspect or resize the image, or diagnose a different cause unless the user asks. For a failed write, never retry `create_spec` with a new idempotency key. If the response is ambiguous or times out, check `list_specs` at the exact path and read any created result with `get_spec`; reuse the same idempotency key only if a retry is necessary. If the error is a workspace conflict, refresh the workspace version and proposal, then ask for confirmation again before writing.
+Use only the MCP calls below. Do not search the filesystem. Never read,
+print or encode image bytes yourself.
 
-Call local MCP `vis_upload_image` with the image path and `mode: "discover"`. The local server reads the file and submits its bytes to authenticated remote Vispector MCP; never read, print, encode, or pass image bytes through model context. `all` requests broad visible-region discovery. A quoted query guides semantic discovery, including nested elements; it is not a pass/fail assertion. `as` selects a named target and requests a preview, but does not authorize a write. Forward `grid` (1–1000 pixels) and `alignment_tolerance` (0–1000 grid cells) for discovery. Defaults are a 20 px grid and 1 cell. For a known target, read its effective grid settings before discovery. If a target is resolved after discovery and its settings differ, repeat discovery with its settings before proposing position checks. Include a proposed setting change in the preview if the user requests one.
+## 1. Discover
 
-Without `save`, show returned observations. With `as`, resolve a matching existing spec and read it using remote `get_spec`; if there is no match, show a create preview whose full target is `<selected scope>/<spec slug>`. Do not write either preview. With `save`, paginate all relevant `list_specs` results in the selected subtree (or the named target's scope), then read complete documents with `get_spec`. Compare by name, description, and semantic identity. Present creates, updates, unchanged items, and conflicts, including exact attribute and requirement changes. For every create, show the full target path including the new terminal spec slug and the exact `name` to be sent. Preserve assertions, regions, and specs that were not detected; absence is never deletion authority.
+1. If `as <spec-name>` names an existing spec, call `get_spec` first and use
+   its `grid` and `alignment_tolerance`.
+2. Call local MCP `vis_upload_image` with `mode: "discover"`, the image
+   path, and:
+   - `all` → broad discovery; `"<query>"` → guided discovery (not a test);
+   - `grid` (1–1000 px, default 20) and `alignment_tolerance` (0–1000
+     cells, default 1).
+3. If the target is found only after discovery and its grid settings
+   differ, run discovery once more with its settings.
 
-Use the returned `position_checks` as suggestions. Keep only references that resolve in the proposed spec and preserve existing checks, including signed values, ranges, explicit zero, and tolerance overrides. Skip any suggestion that duplicates an authored row or introduces a cycle. Include `grid` and `alignment_tolerance` when creating a spec. If the saved spec contains legacy offsets, name the affected regions or attentions and obtain approval for the exact manual replacement before saving.
+Any read or discovery error → report code and message in one sentence. Stop.
+Do not retry or diagnose.
 
-For each proposed spec, preserve a non-empty existing `semantic_context` exactly. If it is missing, empty, or whitespace-only, compose a concise screen-level context from the selected regions' observed labels, descriptions, hierarchy, and relationships. Use only the regions selected for that proposal; do not infer context from unselected discoveries or from the query alone. Describe the screen or area those regions collectively represent, without turning region details into expected behavior or checks. Include the synthesized context in the preview and confirmation proposal. If no regions are selected, do not invent context; explain that context is needed before the spec can be saved.
+## 2. Preview (no writes)
 
-Do not write until the user explicitly confirms the presented proposal. `save` alone is not confirmation. Apply only the confirmed subset. Before each write, read the current workspace with `list_specs` or `list_taxonomy` and use its fresh `workspace_version`; never use a version from an earlier preview or `get_project`. For a create, call `create_spec` with `taxonomy_path` set to the full destination path including the terminal spec slug: append the confirmed spec slug to the selected context (for example, context `app/dashboard` plus slug `header` means `app/dashboard/header`). The final path segment must exactly match the `name` argument. Passing only the selected context as `taxonomy_path` is incorrect and will fail to create a spec. Submit the complete Visual QA document in the `visual_spec` argument, with top-level `spec`, `semantic_context`, `regions`, and `attentions`. The backend replaces `spec.meta` with the canonical metadata from the project template, including the parameter declarations that the UI rules editor needs; do not copy project-level metadata or send an empty parameter schema. Each region must be an object with `region_id`, `description`, `required`, `bbox` (use `null` when unavailable), `attributes` (`texts`, `colors`, `appearance`), and `checks` (use `[]` when none). Do not send discovery summaries in the shorthand `{id, name, description}` form. Use `attentions: []` when there are none. Use one stable idempotency key for that confirmed create. If a write returns a tool error, stop and report its code and message; do not repeat the failed call or try another key. For a workspace conflict, refresh the current workspace and proposal, then obtain confirmation again before writing. For an ambiguous timeout only, check `list_specs` at the exact full destination path and read any created result with `get_spec`; reuse the same key only if a retry is necessary. After success, call `get_spec` with the returned `project_spec_id` and verify the taxonomy entry is a spec and the stored `semantic_context` and every proposed region field match before reporting success. If readback shows approved details missing, make one `update_spec` using only the exact approved content and the fresh workspace version, then read back again. Preserve unrelated fields and report partial failures accurately. Do not create taxonomy folders or represent observations as intentional requirements without approval. Use the backend-supported predicates only. See `docs/usage.md` and `docs/limitations.md`.
+- No `as`, no `save` → show the observations. Stop.
+- `as <spec-name>` → match an existing spec (`get_spec`) or show a create
+  preview at `<scope>/<spec-slug>`. Stop.
+- `save` → call `list_specs` for the scope (all pages) and `get_spec` for
+  each match. Show:
+  - creates (full path with the new slug, and the exact `name`);
+  - updates, with exact field changes;
+  - unchanged items and conflicts.
 
-`create_spec` may omit `visual_spec.spec.meta`; the backend replaces it with canonical template metadata.
+Preview rules:
+
+- Keep existing test notes, `semantic_context`, regions and specs.
+  Something missing from the image is never a reason to delete.
+- New spec: leave `semantic_context` empty unless the user gives one.
+- Use returned `position_checks` only as suggestions. Keep only those whose
+  references resolve. Skip duplicates and cycles. Keep existing checks
+  unchanged (signs, ranges, zero, tolerance overrides).
+- Legacy offsets in a saved spec: name the regions and get approval for the
+  exact replacement.
+
+## 3. Write (only after the user confirms)
+
+`save` alone is not confirmation. Write only the subset the user confirmed.
+
+1. Get a fresh `workspace_version` from `list_specs` or `list_taxonomy`
+   right before writing. Never reuse one from the preview or `get_project`.
+2. Create: call `create_spec` with
+   - `taxonomy_path` = scope + `/` + new slug (e.g. `app/dashboard/header`);
+     the last segment must equal `name`;
+   - `visual_spec` = `{spec, semantic_context, regions, attentions}`;
+   - each region =
+     `{region_id, description, required, bbox (or null), attributes: {texts, colors, appearance}, checks (or [])}`;
+   - `spec` = `{description, status: "active"}`;
+   - `attentions: []` if none; include `grid` and `alignment_tolerance`;
+   - do not send `spec.meta` (the backend fills it);
+   - one idempotency key for this create.
+3. Update an existing spec:
+   - regions: call local MCP `vis_edit_region` once per confirmed region, with
+     only the confirmed fields. Never send `regions` to `update_spec`: it
+     deletes every region missing from the list;
+   - other fields: `update_spec` with the fresh version and only those fields.
+4. Read back with `get_spec` (`project_spec_id`). Check that the path is a
+   spec and every confirmed field is stored. If something is missing, write
+   only that content once more as in step 3, then read back again.
+5. Report what was written and any partial failure.
+
+Write errors:
+
+- Tool error → report code and message. Stop. Never retry with a new key.
+- Version conflict → refresh, show the new proposal, ask again.
+- Timeout only → check `list_specs` at the exact path and `get_spec` any
+  result. Retry with the same key only if nothing was created.
+
+Never create folders or save observations as requirements without approval.

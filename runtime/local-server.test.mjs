@@ -9,7 +9,7 @@ test('initializes as stdio MCP and advertises the local tools', async () => {
   const initialized = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26' } }, {});
   assert.equal(initialized.result.serverInfo.name, 'vispector-local');
   const listed = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, {});
-  assert.deepEqual(listed.result.tools.map((tool) => tool.name), ['vis_set_context', 'vis_get_context', 'vis_upload_image']);
+  assert.deepEqual(listed.result.tools.map((tool) => tool.name), ['vis_set_context', 'vis_get_context', 'vis_get_test_notes', 'vis_prepare_replay', 'vis_edit_region', 'vis_upload_image']);
   const setContext = listed.result.tools.find((tool) => tool.name === 'vis_set_context');
   assert.deepEqual(setContext.inputSchema.required, ['context']);
   assert.deepEqual(Object.keys(setContext.inputSchema.properties), ['context', 'create_if_missing']);
@@ -31,6 +31,58 @@ test('project-root context is valid and does not enumerate specs or taxonomy nod
   const result = await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'vis_set_context', arguments: { context: 'sample' } } }, client);
   assert.equal(result.result.structuredContent.taxonomy_path, '');
   assert.deepEqual(calls, ['list_projects']);
+});
+
+test('reads test notes across pages without changing the active context', async () => {
+  const calls = [];
+  const client = {
+    async connect() {},
+    async callTool(name, args) {
+      if (name === 'list_projects') return { items: [{ project_id: 'p1', slug: 'sample' }] };
+      if (name === 'get_project') {
+        assert.deepEqual(args, { project_id: 'p1' });
+        return { project_id: 'p1', test_setup: 'App at http://localhost:5173.', test_setup_sha256: 'a'.repeat(64), test_signin: '  ', test_signin_sha256: 'b'.repeat(64) };
+      }
+      assert.equal(name, 'list_specs');
+      calls.push(args);
+      const firstPage = !args.page;
+      return {
+        workspace_version: 'ws-1',
+        items: firstPage ? [{ taxonomy_path: 'app/settings/general' }] : [
+          { taxonomy_path: 'app/settings/dialog', test_notes: 'Open Settings.\nClick Advanced.' },
+        ],
+        next_cursor: firstPage ? 'page-2' : null,
+      };
+    },
+  };
+  async function call(name, args) {
+    return (await handleMessage({
+      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+    }, client)).result.structuredContent;
+  }
+  await call('vis_set_context', { context: 'sample/app/home' });
+  assert.deepEqual(await call('vis_get_test_notes', { taxonomy_path: 'app/settings' }), {
+    project_id: 'p1', taxonomy_path: 'app/settings', workspace_version: 'ws-1',
+    test_setup: 'App at http://localhost:5173.', test_setup_sha256: 'a'.repeat(64), test_signin: null, test_signin_sha256: null,
+    specs: [{ taxonomy_path: 'app/settings/dialog', test_notes: 'Open Settings.\nClick Advanced.' }],
+  });
+  assert.deepEqual(calls, [
+    { project_id: 'p1', subtree: { taxonomy_path: 'app/settings' }, include_test_notes: true },
+    { project_id: 'p1', subtree: { taxonomy_path: 'app/settings' }, include_test_notes: true, page: { cursor: 'page-2' } },
+  ]);
+  assert.equal((await call('vis_get_context', {})).taxonomy_path, 'app/home');
+
+  // A project slug reads project-level values only and keeps the context.
+  calls.length = 0;
+  assert.deepEqual(await call('vis_get_test_notes', { project: 'sample' }), {
+    project_id: 'p1', taxonomy_path: null, workspace_version: null,
+    test_setup: 'App at http://localhost:5173.', test_setup_sha256: 'a'.repeat(64), test_signin: null, test_signin_sha256: null,
+    specs: [],
+  });
+  assert.deepEqual(calls, []);
+  assert.equal((await call('vis_get_context', {})).taxonomy_path, 'app/home');
+  const missing = await handleMessage({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'vis_get_test_notes', arguments: { project: 'other' } } }, client);
+  assert.equal(JSON.parse(missing.result.content[0].text).code, 'PROJECT_NOT_FOUND');
 });
 
 test('rejects malformed context syntax before remote discovery', async () => {
