@@ -24,10 +24,10 @@ test('readImage resolves paths, identifies PNG, and rejects unsupported bytes', 
 test('MCP client initializes and calls tools with bearer auth', async () => {
   const originalFetch = globalThis.fetch;
   const originalUrl = process.env.VISPECTOR_MCP_URL;
-  const originalToken = process.env.VISPECTOR_MCP_TOKEN;
+  const originalToken = process.env.VISPECTOR_API_KEY;
   const calls = [];
   process.env.VISPECTOR_MCP_URL = 'https://mcp.example.test/mcp/';
-  process.env.VISPECTOR_MCP_TOKEN = 'synthetic-token';
+  process.env.VISPECTOR_API_KEY = 'synthetic-token';
   globalThis.fetch = async (_url, options) => {
     calls.push({ body: JSON.parse(options.body), authorization: options.headers.authorization });
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: calls.at(-1).body.id, result: { content: [{ type: 'text', text: '{"status":"scheduled"}' }] } }), {
@@ -40,12 +40,12 @@ test('MCP client initializes and calls tools with bearer auth', async () => {
     const value = await client.callTool('get_inspection', { inspection_id: 'synthetic-id' });
     assert.deepEqual(value, { status: 'scheduled' });
     assert.equal(calls[0].body.method, 'initialize');
-    assert.equal(calls[0].authorization, 'Bearer synthetic-token');
+    assert.ok(calls[0].authorization === 'Bearer synthetic-token', 'uses the synthetic test credential');
     assert.equal(calls.at(-1).body.method, 'tools/call');
   } finally {
     globalThis.fetch = originalFetch;
     if (originalUrl === undefined) delete process.env.VISPECTOR_MCP_URL; else process.env.VISPECTOR_MCP_URL = originalUrl;
-    if (originalToken === undefined) delete process.env.VISPECTOR_MCP_TOKEN; else process.env.VISPECTOR_MCP_TOKEN = originalToken;
+    if (originalToken === undefined) delete process.env.VISPECTOR_API_KEY; else process.env.VISPECTOR_API_KEY = originalToken;
   }
 });
 

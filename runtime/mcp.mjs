@@ -3,8 +3,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-export async function readImage(path) {
-  const absolute = resolve(path);
+export async function readImage(path, workingDirectory = process.env.VISPECTOR_WORKING_DIR || process.cwd()) {
+  const absolute = resolve(workingDirectory, path);
   const max = Number(process.env.VISPECTOR_MAX_IMAGE_BYTES || 10 * 1024 * 1024);
   const info = await stat(absolute);
   if (!info.isFile()) throw new Error('Image path must point to a regular file.');
@@ -23,20 +23,23 @@ export async function readImage(path) {
 }
 
 export class VispectorMCP {
-  constructor() {
-    this.url = process.env.VISPECTOR_MCP_URL;
-    this.token = process.env.VISPECTOR_MCP_TOKEN || process.env.VISPECTOR_API_KEY;
-    if (!this.url || !this.token) throw new Error('Set VISPECTOR_MCP_URL and VISPECTOR_MCP_TOKEN in the process environment.');
+  constructor({
+    url = process.env.VISPECTOR_MCP_URL,
+    token = process.env.VISPECTOR_API_KEY || process.env.VISPECTOR_MCP_TOKEN,
+  } = {}) {
+    this.url = url;
+    this.token = token;
+    if (!this.url || !this.token) throw new Error('Set VISPECTOR_MCP_URL and VISPECTOR_API_KEY in the local MCP server environment.');
     this.id = 0;
   }
-  async rpc(method, params = {}, notification = false) {
+  async rpc(method, params = {}, notification = false, timeoutMs = Infinity) {
     const body = { jsonrpc: '2.0', method, params };
     if (!notification) body.id = ++this.id;
     const response = await fetch(this.url, {
       method: 'POST',
       headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(Number(process.env.VISPECTOR_MCP_HTTP_TIMEOUT_MS || 60000)),
+      signal: AbortSignal.timeout(Math.ceil(Math.min(timeoutMs, Number(process.env.VISPECTOR_MCP_HTTP_TIMEOUT_MS || 60000)))),
     });
     if (!response.ok) throw new Error(`MCP HTTP ${response.status}: ${await response.text()}`);
     if (notification || response.status === 202) return undefined;
@@ -57,8 +60,8 @@ export class VispectorMCP {
     await this.rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'vispector-visual-qa-skill', version: '0.1.0' } });
     await this.rpc('notifications/initialized', {}, true);
   }
-  async callTool(name, args) {
-    const result = await this.rpc('tools/call', { name, arguments: args });
+  async callTool(name, args, timeoutMs) {
+    const result = await this.rpc('tools/call', { name, arguments: args }, false, timeoutMs);
     if (result?.isError) throw new Error(result.content?.map((item) => item.text || '').join('\n') || `${name} failed`);
     const texts = result?.content?.filter((item) => item.type === 'text').map((item) => item.text) || [];
     if (texts.length === 1) {

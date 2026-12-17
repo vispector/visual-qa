@@ -3,20 +3,32 @@
 ## Files and behavior
 
 - `skills/*/SKILL.md` use the portable Agent Skills format supported by Codex, Claude Code, and OpenCode. Keep prompts short and place extended guidance here.
-- `runtime/mcp.mjs` implements authenticated Streamable HTTP initialization, tool calls, local image reading, and polling helpers using Node built-ins.
-- `runtime/upload-image.mjs` supports `inspect` and `decompose`. Inspection submits once with an idempotency key and polls by inspection ID only.
-- `install.sh` installs exactly five skills and the shared runtime under `VISPECTOR_SKILLS_DIR`, defaulting to `$CODEX_HOME/skills` or `~/.codex/skills`.
+- `runtime/local-server.mjs` implements local stdio MCP, process-local context, image path reading, base64 transfer to remote MCP, and polling using Node built-ins.
+- `package.json` provides `vispector-local-mcp`, `vispector-replay` and the lower-level `vispector-ui-env`, `vispector-ui-cache` and `vispector-ui-check` for `npx`. Playwright is pinned exactly because each version needs its own Chromium build.
+- `runtime/edit-region.mjs` merges a single region change into the saved region list.
+- `runtime/mcp.mjs` implements authenticated Streamable HTTP initialization and remote tool calls. `runtime/upload-image.mjs` remains a compatibility CLI during migration.
+- `install.sh` is a shortcut for `npx skills add` plus the Chromium install.
+- Skills target small open-weight models. Keep state, hashes, copying and retry limits in `scripts/vispector-replay.mjs`; a skill must not need shell variables or copied values.
+- Skills must work exactly as committed: `npx skills` copies each skill folder unchanged, so a skill cannot depend on an install step or on files outside its folder.
 
-The runtime accepts PNG, JPEG, and WebP signatures, then relies on Vispector's server-side decoder, MIME match, upload, pixel, and processing checks for full image validation. It stores no image in a temporary file. Error output may include service responses; review before sharing logs.
+The local server accepts PNG, JPEG, and WebP signatures, then relies on Vispector's server-side decoder, MIME match, upload, pixel, and processing checks for full image validation. It stores no image in a temporary file and never logs image bytes, base64, bearer tokens, or backend response bodies. Relative paths resolve against `VISPECTOR_WORKING_DIR` or the server working directory.
 
 ## Prompt size
 
-Measured as UTF-8 bytes of the installed `SKILL.md` prompt file (front matter included): measure with `wc -c skills/*/SKILL.md`. This is a prompt-size record method, not proof of small-model compatibility. No supported 8B-class model evaluation has been performed; record exact model and context settings when available.
+Measured as UTF-8 bytes of the `SKILL.md` prompt file (front matter included): measure with `wc -c skills/*/SKILL.md`. This is a prompt-size record method, not proof of small-model compatibility. No supported 8B-class model evaluation has been performed; record exact model and context settings when available.
 
-Current local UTF-8 byte counts: `vis-context` 1,320; `vis-list-areas` 981; `vis-spec` 1,580; `vis-test` 1,874; `vis-impl` 1,097. Run local checks with `node --test runtime/test.mjs` and `bash -n install.sh`. Synthetic checks do not validate public distribution or a live service.
+Run local checks with `npm ci`, `npm test` and `bash -n install.sh`. `scripts/packaging.test.mjs` checks the skill format and that every pinned package version matches `package.json`. Synthetic checks do not validate public distribution or a live service.
 
-The installer supports `VISPECTOR_SKILLS_SOURCE=<local-checkout>` for offline packaging checks. Point `VISPECTOR_SKILLS_DIR` at a fresh temporary directory, pre-create an unrelated file, run the installer, and confirm the skills/runtime were copied while that file remains. Public installation must still be checked against the published URL and ref.
+To test unpublished changes, run `npx skills add /path/to/visual-qa --skill '*'` in a scratch project, run `npm ci` in the checkout, and configure the local MCP server with `--package=/path/to/visual-qa`. Replay always runs from the same copy as the MCP server. Public installation must still be checked against the published repository and version tag.
+
+## Release
+
+1. Set the new version in `package.json`, run `npm install --package-lock-only`, and update the pins that `npm test` reports.
+2. Merge to `main`, then tag the merge commit `v<version>` right away and push the tag. `npx skills` installs from `main`, and the documentation starts the local server from that tag.
+3. Never move a released tag; release a new version instead.
+
+Publishing `@vispector/visual-qa-mcp` to npm is optional. The documentation does not use it.
 
 ## MCP contract
 
-The server is configured as stateless Streamable HTTP and requires bearer API-key authentication on each request. The runtime calls `initialize`, sends `notifications/initialized`, then uses `tools/call`; it invokes `run_inspect` or `decompose_ui` once and polls `get_inspection`. Inspect `../vispector/docs/mcp.md` for service-side schemas and admission behavior. Do not add a binary upload endpoint or send natural-language predicates as inspection parameters.
+The remote server is stateless Streamable HTTP and requires bearer API-key authentication on each request. The local stdio server calls remote `initialize`, `notifications/initialized`, and `tools/call`; it invokes `run_inspect` or `decompose_ui` once with a base64 image payload and idempotency key, then polls `get_inspection`. It reuses the existing contract without an upload endpoint or image reference. Inspect `../vispector/docs/mcp.md` for service-side schemas and admission behavior. Never send natural-language predicates as inspection parameters.
