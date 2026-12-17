@@ -40,7 +40,7 @@ test('every pinned package version matches package.json', async () => {
   const files = ['README.md', 'docs/setup.md', 'docs/usage.md', 'install.sh'];
   let pins = 0;
   for (const file of files) {
-    for (const [, version] of (await read(file)).matchAll(/@vispector\/visual-qa-mcp@(\d[\w.-]*\w)/g)) {
+    for (const [, version] of (await read(file)).matchAll(/github:vispector\/visual-qa#v(\d[\w.-]*\w)/g)) {
       assert.equal(version, pkg.version, file);
       pins += 1;
     }

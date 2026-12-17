@@ -4,7 +4,7 @@
 
 - `skills/*/SKILL.md` use the portable Agent Skills format supported by Codex, Claude Code, and OpenCode. Keep prompts short and place extended guidance here.
 - `runtime/local-server.mjs` implements local stdio MCP, process-local context, image path reading, base64 transfer to remote MCP, and polling using Node built-ins.
-- `package.json` publishes `vispector-local-mcp`, `vispector-replay` and the lower-level `vispector-ui-env`, `vispector-ui-cache` and `vispector-ui-check` for `npx`. Playwright is pinned exactly because each version needs its own Chromium build.
+- `package.json` provides `vispector-local-mcp`, `vispector-replay` and the lower-level `vispector-ui-env`, `vispector-ui-cache` and `vispector-ui-check` for `npx`. Playwright is pinned exactly because each version needs its own Chromium build.
 - `runtime/edit-region.mjs` merges a single region change into the saved region list.
 - `runtime/mcp.mjs` implements authenticated Streamable HTTP initialization and remote tool calls. `runtime/upload-image.mjs` remains a compatibility CLI during migration.
 - `install.sh` is a shortcut for `npx skills add` plus the Chromium install.
@@ -19,13 +19,15 @@ Measured as UTF-8 bytes of the `SKILL.md` prompt file (front matter included): m
 
 Run local checks with `npm ci`, `npm test` and `bash -n install.sh`. `scripts/packaging.test.mjs` checks the skill format and that every pinned package version matches `package.json`. Synthetic checks do not validate public distribution or a live service.
 
-To test unpublished changes, run `npx skills add /path/to/visual-qa --skill '*'` in a scratch project, run `npm ci` in the checkout, and configure the local MCP server with `--package=/path/to/visual-qa`. Replay always runs from the same copy as the MCP server. Public installation must still be checked against the published repository and npm package.
+To test unpublished changes, run `npx skills add /path/to/visual-qa --skill '*'` in a scratch project, run `npm ci` in the checkout, and configure the local MCP server with `--package=/path/to/visual-qa`. Replay always runs from the same copy as the MCP server. Public installation must still be checked against the published repository and version tag.
 
 ## Release
 
 1. Set the new version in `package.json`, run `npm install --package-lock-only`, and update the pins that `npm test` reports.
-2. Publish the npm package before pushing the skills to the default branch. The skills need the MCP tools of that version, and the documentation pins it.
-3. Tag the commit `v<version>`.
+2. Merge to `main`, then tag the merge commit `v<version>` right away and push the tag. `npx skills` installs from `main`, and the documentation starts the local server from that tag.
+3. Never move a released tag; release a new version instead.
+
+Publishing `@vispector/visual-qa-mcp` to npm is optional. The documentation does not use it.
 
 ## MCP contract
 
