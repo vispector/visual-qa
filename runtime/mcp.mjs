@@ -22,14 +22,16 @@ export async function readImage(path, workingDirectory = process.env.VISPECTOR_W
   return { path: absolute, bytes, mime };
 }
 
+export const DEFAULT_MCP_URL = 'https://vapi.feednow.io/mcp/';
+
 export class VispectorMCP {
   constructor({
-    url = process.env.VISPECTOR_MCP_URL,
+    url = process.env.VISPECTOR_MCP_URL || DEFAULT_MCP_URL,
     token = process.env.VISPECTOR_API_KEY || process.env.VISPECTOR_MCP_TOKEN,
   } = {}) {
     this.url = url;
     this.token = token;
-    if (!this.url || !this.token) throw new Error('Set VISPECTOR_MCP_URL and VISPECTOR_API_KEY in the local MCP server environment.');
+    if (!this.url || !this.token) throw new Error('Set VISPECTOR_API_KEY (and VISPECTOR_MCP_URL to override the default endpoint) in the local MCP server environment.');
     this.id = 0;
   }
   async rpc(method, params = {}, notification = false, timeoutMs = Infinity) {
