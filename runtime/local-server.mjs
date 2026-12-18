@@ -22,10 +22,13 @@ function parseToolError(error) {
   if (/Set VISPECTOR_API_KEY/i.test(message)) return { code: 'AUTH_NOT_CONFIGURED', message: 'Set VISPECTOR_API_KEY (and VISPECTOR_MCP_URL to override the default endpoint) in the local MCP server environment.' };
   try {
     const parsed = JSON.parse(message.replace(/^Error executing tool [\w.-]+:\s*/, ''));
+    if (parsed && parsed.code === 'not_found' && /taxonomy path/i.test(String(parsed.message || ''))) {
+      return { code: 'TAXONOMY_PATH_NOT_FOUND', message: 'The project exists, but no folder or spec exists at that path. Check the spelling, or run /vis-context show to list the available paths.' };
+    }
     if (parsed && typeof parsed.code === 'string') {
       const code = ({ not_found: 'PROJECT_NOT_FOUND', permission_denied: 'PROJECT_ACCESS_DENIED', invalid_argument: 'INVALID_CONTEXT', invalid_spec: 'INVALID_SPEC_CONFIG', image_too_large: 'IMAGE_TOO_LARGE', invalid_image: 'UNSUPPORTED_IMAGE', unsupported_image: 'UNSUPPORTED_IMAGE', image_not_found: 'IMAGE_NOT_FOUND', concurrency_limit: 'CONCURRENCY_LIMIT', rate_limited: 'RATE_LIMITED', insufficient_credits: 'INSUFFICIENT_CREDITS', admission_conflict: 'ADMISSION_CONFLICT', billing_unavailable: 'BILLING_UNAVAILABLE', unsupported_project_type: 'UNSUPPORTED_PROJECT_TYPE' })[parsed.code] || 'UPLOAD_FAILED';
       const safe = {
-        PROJECT_NOT_FOUND: 'Project not found or not accessible. Context was not changed.',
+        PROJECT_NOT_FOUND: 'No project with that slug is accessible to this API key. Context was not changed. Run /vis-context list to see available projects.',
         PROJECT_ACCESS_DENIED: 'The API key does not have permission for this project operation.',
         INVALID_CONTEXT: 'The project or taxonomy context is invalid.',
         INVALID_SPEC_CONFIG: 'Vispector rejected its configured UI decomposer specification because its parameter declarations are invalid.',
@@ -177,6 +180,7 @@ async function getTestNotes(input, client) {
   const specs = [];
   let cursor;
   let workspaceVersion = null;
+  let specCount = 0;
   while (scope) {
     const page = await client.callTool('list_specs', {
       project_id: projectId,
@@ -188,6 +192,7 @@ async function getTestNotes(input, client) {
       throw Object.assign(new Error('Workspace changed while reading test notes. Read the notes again.'), { code: 'WORKSPACE_CHANGED' });
     }
     workspaceVersion = page.workspace_version;
+    specCount += page.items.length;
     for (const spec of page.items) {
       if (typeof spec.test_notes === 'string' && spec.test_notes.trim()) {
         specs.push({ taxonomy_path: spec.taxonomy_path, test_notes: spec.test_notes });
@@ -201,8 +206,12 @@ async function getTestNotes(input, client) {
   const text = (value) => (typeof value === 'string' && value.trim() ? value : null);
   // Hashes are computed by Vispector on save; null means no instructions.
   const hash = (field) => (text(project?.[field]) && /^[\da-f]{64}$/.test(project?.[`${field}_sha256`]) ? project[`${field}_sha256`] : null);
+  const note = scope && !specCount
+    ? 'No spec exists at or below this path, so there are no notes to read. Check the path spelling; this is not the same as a spec with empty notes.'
+    : undefined;
   return {
     project_id: projectId, taxonomy_path: scope, workspace_version: workspaceVersion,
+    ...(note ? { note } : {}),
     test_setup: text(project?.test_setup), test_setup_sha256: hash('test_setup'),
     test_signin: text(project?.test_signin), test_signin_sha256: hash('test_signin'),
     specs,
