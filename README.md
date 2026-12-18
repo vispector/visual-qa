@@ -12,7 +12,7 @@ Configure local and remote MCP access, install the skills, establish context wit
 The local server executable is `vispector-local-mcp`. To start it directly:
 
 ```sh
-npx -y --package='github:vispector/visual-qa#v0.3.0' vispector-local-mcp
+npx -y --package='github:vispector/visual-qa#v0.3.1' vispector-local-mcp
 ```
 
 MCP clients should use the same command and pass `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in the server environment.
@@ -32,7 +32,7 @@ Add `-a <agent>` to choose agents, for example `-a claude-code -a codex -a openc
 Install Chromium once for UI replay:
 
 ```sh
-npx -y --package='github:vispector/visual-qa#v0.3.0' vispector-ui-check --install-browser
+npx -y --package='github:vispector/visual-qa#v0.3.1' vispector-ui-check --install-browser
 ```
 
 Then configure the local and remote MCP servers as described in [setup and authentication](docs/setup.md). `npx skills` copies skill files only; it does not configure MCP servers or API keys.

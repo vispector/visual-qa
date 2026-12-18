@@ -76,7 +76,7 @@ The sections below describe the lower-level commands that
 `vispector-replay` uses. To run them by hand, define:
 
 ```sh
-vispector() { npx -y --package='github:vispector/visual-qa#v0.3.0' "$@"; }
+vispector() { npx -y --package='github:vispector/visual-qa#v0.3.1' "$@"; }
 ```
 
 Install Chromium once with `vispector vispector-ui-check --install-browser`.

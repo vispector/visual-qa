@@ -396,7 +396,7 @@ export async function handleMessage(message, client = null) {
   if (method === 'initialize') return { jsonrpc: '2.0', id, result: {
     protocolVersion: params.protocolVersion || PROTOCOL_VERSION,
     capabilities: { tools: {} },
-    serverInfo: { name: 'vispector-local', version: '0.3.0' },
+    serverInfo: { name: 'vispector-local', version: '0.3.1' },
   } };
   if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
