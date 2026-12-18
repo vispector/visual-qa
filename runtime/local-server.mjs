@@ -19,7 +19,7 @@ function toolError(code, message) {
 
 function parseToolError(error) {
   const message = error instanceof Error ? error.message : String(error);
-  if (/Set VISPECTOR_MCP_URL and VISPECTOR_API_KEY/i.test(message)) return { code: 'AUTH_NOT_CONFIGURED', message: 'Set VISPECTOR_MCP_URL and VISPECTOR_API_KEY in the local MCP server environment.' };
+  if (/Set VISPECTOR_API_KEY/i.test(message)) return { code: 'AUTH_NOT_CONFIGURED', message: 'Set VISPECTOR_API_KEY (and VISPECTOR_MCP_URL to override the default endpoint) in the local MCP server environment.' };
   try {
     const parsed = JSON.parse(message.replace(/^Error executing tool [\w.-]+:\s*/, ''));
     if (parsed && typeof parsed.code === 'string') {
