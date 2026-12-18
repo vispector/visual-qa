@@ -1,6 +1,6 @@
 {
   "name": "@vispector/visual-qa-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local stdio MCP server and UI replay commands for the Vispector Visual QA skills",
   "license": "MIT",
   "type": "module",

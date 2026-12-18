@@ -34,7 +34,7 @@ OpenCode uses `opencode.json` to start the local stdio server and connect to rem
   "mcp": {
     "vispector-local": {
       "type": "local",
-      "command": ["npx", "-y", "--package=github:vispector/visual-qa#v0.3.0", "vispector-local-mcp"],
+      "command": ["npx", "-y", "--package=github:vispector/visual-qa#v0.3.1", "vispector-local-mcp"],
       "environment": {
         "VISPECTOR_MCP_URL": "{env:VISPECTOR_MCP_URL}",
         "VISPECTOR_API_KEY": "{env:VISPECTOR_API_KEY}",
@@ -58,9 +58,9 @@ OpenCode's local `command` starts the stdio server through `npx`; the separately
 
 Development checkouts can substitute the local checkout path for the GitHub address, for example `--package=/path/to/visual-qa`.
 
-For Codex, configure the local server as a stdio MCP process with command `npx` and arguments `-y --package=github:vispector/visual-qa#v0.3.0 vispector-local-mcp`; configure the remote endpoint as Streamable HTTP in Codex MCP settings. Supply `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in the process environment. Keep the key in the client environment or secret store.
+For Codex, configure the local server as a stdio MCP process with command `npx` and arguments `-y --package=github:vispector/visual-qa#v0.3.1 vispector-local-mcp`; configure the remote endpoint as Streamable HTTP in Codex MCP settings. Supply `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in the process environment. Keep the key in the client environment or secret store.
 
-For Osaurus, add the local server in **Settings → MCP servers** as a stdio provider. Set command to `npx`, arguments to `-y`, `--package=github:vispector/visual-qa#v0.3.0`, and `vispector-local-mcp`; provide `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in its environment. Add the remote Vispector MCP provider separately for direct management tools. Client UI/config acceptance depends on the installed version and has not yet been exercised for this migration.
+For Osaurus, add the local server in **Settings → MCP servers** as a stdio provider. Set command to `npx`, arguments to `-y`, `--package=github:vispector/visual-qa#v0.3.1`, and `vispector-local-mcp`; provide `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in its environment. Add the remote Vispector MCP provider separately for direct management tools. Client UI/config acceptance depends on the installed version and has not yet been exercised for this migration.
 
 `VISPECTOR_MAX_IMAGE_BYTES` defaults to 10 MiB, matching the backend's current default `MAX_IMAGE_UPLOAD_BYTES`; set it no higher than the configured backend limit. The local server accepts PNG, JPEG, and WebP signatures, while Vispector performs authoritative format, decoding, pixel-count, and processing-size validation. Relative image paths resolve against `VISPECTOR_WORKING_DIR`, then the MCP process working directory.
 
@@ -70,7 +70,7 @@ Local tool errors return `isError: true` with JSON text `{ "code": "...", "messa
 
 ```sh
 npx skills add vispector/visual-qa --skill '*'
-npx -y --package='github:vispector/visual-qa#v0.3.0' vispector-ui-check --install-browser
+npx -y --package='github:vispector/visual-qa#v0.3.1' vispector-ui-check --install-browser
 ```
 
 The first command copies the six skills; add `-g` for a user-wide install and
