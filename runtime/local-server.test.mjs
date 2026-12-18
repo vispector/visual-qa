@@ -252,3 +252,38 @@ test('local polling times out with the accepted inspection ID and never resubmit
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('says plainly when the scope has no spec instead of reporting missing notes', async () => {
+  const client = {
+    async connect() {},
+    async callTool(name) {
+      if (name === 'list_projects') return { items: [{ project_id: 'p1', slug: 'sample' }] };
+      if (name === 'get_project') return { project_id: 'p1' };
+      return { workspace_version: 'ws-1', items: [], next_cursor: null };
+    },
+  };
+  const call = async (name, args) => (await handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, client)).result.structuredContent;
+  await call('vis_set_context', { context: 'sample/app/typo-screen' });
+  const result = await call('vis_get_test_notes', {});
+  assert.deepEqual(result.specs, []);
+  assert.match(result.note, /No spec exists at or below this path/);
+});
+
+test('reports a missing taxonomy path separately from a missing project', async () => {
+  const client = {
+    async connect() {},
+    async callTool(name) {
+      if (name === 'list_projects') return { items: [{ project_id: 'p1', slug: 'sample' }] };
+      throw new Error('Error executing tool run_inspect: {"code": "not_found", "message": "taxonomy path not found"}');
+    },
+  };
+  const call = (name, args) => handleMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, client);
+  await call('vis_set_context', { context: 'sample/app/typo-screen' });
+  const dir = await mkdtemp(join(tmpdir(), 'vis-png-'));
+  const png = join(dir, 'a.png');
+  await writeFile(png, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]));
+  const upload = await call('vis_upload_image', { mode: 'inspect', path: png });
+  const body = JSON.parse(upload.result.content[0].text);
+  assert.equal(body.code, 'TAXONOMY_PATH_NOT_FOUND');
+  assert.match(body.message, /project exists, but no folder or spec exists at that path/);
+});
