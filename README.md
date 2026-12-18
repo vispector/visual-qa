@@ -12,14 +12,18 @@ Configure local and remote MCP access, install the skills, establish context wit
 The local server executable is `vispector-local-mcp`. To start it directly:
 
 ```sh
-npx -y --package='github:vispector/visual-qa#v0.3.1' vispector-local-mcp
+npx -y --package='github:vispector/visual-qa#semver:^0.3' vispector-local-mcp
 ```
 
-MCP clients should use the same command and pass `VISPECTOR_MCP_URL`, `VISPECTOR_API_KEY`, and `VISPECTOR_WORKING_DIR` in the server environment.
+MCP clients should use the same command and pass `VISPECTOR_API_KEY` and `VISPECTOR_WORKING_DIR` in the server environment (`VISPECTOR_MCP_URL` only to override the default endpoint).
+
+### Updating
+
+The `#semver:^0.3` pin installs the newest `v0.3.x` release tag, never an untagged `main` commit; a 0.4 release is opt-in by changing the pin. `npx` caches the install, so a new release reaches you only after clearing that cache: `npx clear-npx-cache`, then restart your agent client.
 
 ## Requirements and installation
 
-Requirements: an agent client that supports the Agent Skills `SKILL.md` format and local stdio plus authenticated remote MCP, Node.js 18 or newer with npm, and a Vispector API key with MCP permissions. The `npx skills` installer itself needs Node.js 22.20 or newer and Git. The client starts the local server with `npx`; its first launch downloads this repository at the pinned version tag and its dependencies, which needs Git. Set `VISPECTOR_API_KEY` in the local server's environment. The endpoint defaults to `https://vapi.feednow.io/mcp/`; set `VISPECTOR_MCP_URL` only to override it (for example a local or staging host). This is the same bearer credential used for remote MCP access. Set `VISPECTOR_WORKING_DIR` to the base directory for relative image paths, or use the MCP client's working directory. Never put the token in this repository, a skill, or a model-visible configuration file.
+Requirements: an agent client that supports the Agent Skills `SKILL.md` format and local stdio plus authenticated remote MCP, Node.js 18 or newer with npm, and a Vispector API key with MCP permissions. The `npx skills` installer itself needs Node.js 22.20 or newer and Git. The client starts the local server with `npx`; its first launch downloads the newest matching release tag of this repository and its dependencies, which needs Git. Set `VISPECTOR_API_KEY` in the local server's environment. The endpoint defaults to `https://vapi.feednow.io/mcp/`; set `VISPECTOR_MCP_URL` only to override it (for example a local or staging host). This is the same bearer credential used for remote MCP access. Set `VISPECTOR_WORKING_DIR` to the base directory for relative image paths, or use the MCP client's working directory. Never put the token in this repository, a skill, or a model-visible configuration file.
 
 Install all six skills into the current project, or add `-g` to install them for your user account:
 
@@ -32,7 +36,7 @@ Add `-a <agent>` to choose agents, for example `-a claude-code -a codex -a openc
 Install Chromium once for UI replay:
 
 ```sh
-npx -y --package='github:vispector/visual-qa#v0.3.1' vispector-ui-check --install-browser
+npx -y --package='github:vispector/visual-qa#semver:^0.3' vispector-ui-check --install-browser
 ```
 
 Then configure the local and remote MCP servers as described in [setup and authentication](docs/setup.md). `npx skills` copies skill files only; it does not configure MCP servers or API keys.

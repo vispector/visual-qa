@@ -3,7 +3,7 @@
 #   bash install.sh [--source /path/to/visual-qa] [npx skills add options]
 set -euo pipefail
 
-package="github:vispector/visual-qa#v0.3.1"
+package="github:vispector/visual-qa#semver:^0.3"
 source="vispector/visual-qa"
 if [[ "${1:-}" == --source ]]; then
   [[ -n "${2:-}" ]] || { echo "Usage: bash install.sh [--source /path/to/visual-qa] [npx skills add options]" >&2; exit 2; }
