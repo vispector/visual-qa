@@ -36,12 +36,17 @@ for (const name of names) {
   });
 }
 
-test('every pinned package version matches package.json', async () => {
+test('every install pin matches package.json (exact tag or ^0.x range)', async () => {
   const files = ['README.md', 'docs/setup.md', 'docs/usage.md', 'install.sh'];
   let pins = 0;
   for (const file of files) {
     for (const [, version] of (await read(file)).matchAll(/github:vispector\/visual-qa#v(\d[\w.-]*\w)/g)) {
       assert.equal(version, pkg.version, file);
+      pins += 1;
+    }
+    // A `#semver:^0.N` range must include this release line (0.x: minor is the breaking level).
+    for (const [, line] of (await read(file)).matchAll(/github:vispector\/visual-qa#semver:\^(0\.\d+)(?![\d.])/g)) {
+      assert.ok(pkg.version.startsWith(`${line}.`), `${file}: ${line} does not include ${pkg.version}`);
       pins += 1;
     }
   }
